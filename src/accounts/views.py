@@ -1,37 +1,11 @@
 from django.shortcuts import render, redirect
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
-from .forms import SignUpForm, SignInForm
+from .services.geocoding import geocode_city
+from .forms import SignUpForm, SignInForm, AddCityForm
+from .services.weather import get_current_weather
+from .models import City, UserCityCard
 import requests
-
-
-# Open-Meteo weather code descriptions
-WEATHER_CODES = {
-    0: ('Clear sky', 'sunny'),
-    1: ('Mainly clear', 'sunny'),
-    2: ('Partly cloudy', 'cloudy'),
-    3: ('Overcast', 'cloudy'),
-    45: ('Foggy', 'fog'),
-    48: ('Depositing rime fog', 'fog'),
-    51: ('Light drizzle', 'drizzle'),
-    53: ('Moderate drizzle', 'drizzle'),
-    55: ('Dense drizzle', 'drizzle'),
-    61: ('Slight rain', 'rain'),
-    63: ('Moderate rain', 'rain'),
-    65: ('Heavy rain', 'rain'),
-    71: ('Slight snow', 'snow'),
-    73: ('Moderate snow', 'snow'),
-    75: ('Heavy snow', 'snow'),
-    77: ('Snow grains', 'snow'),
-    80: ('Slight rain showers', 'rain'),
-    81: ('Moderate rain showers', 'rain'),
-    82: ('Violent rain showers', 'rain'),
-    85: ('Slight snow showers', 'snow'),
-    86: ('Heavy snow showers', 'snow'),
-    95: ('Thunderstorm', 'storm'),
-    96: ('Thunderstorm with slight hail', 'storm'),
-    99: ('Thunderstorm with heavy hail', 'storm'),
-}
 
 
 def signup_view(request):
@@ -79,6 +53,7 @@ def home_view(request):
 def dashboard_view(request):
     weather_data = None
     error_message = None
+    cards = []
 
     # Default fallback location (London, UK)
     lat, lon, city, country = 51.5074, -0.1278, 'London', 'United Kingdom'
@@ -115,35 +90,44 @@ def dashboard_view(request):
         except:
             pass
 
-        # Fetch weather from Open-Meteo (no API key required)
-        weather_url = (
-            f'https://api.open-meteo.com/v1/forecast?'
-            f'latitude={lat}&longitude={lon}&'
-            f'current=temperature_2m,relative_humidity_2m,apparent_temperature,'
-            f'weather_code,pressure_msl,wind_speed_10m'
+        current_weather = get_current_weather(float(lat), float(lon), timeout=10.0)
+        weather_data = {
+            'city': city,
+            'country': country,
+            'temperature': current_weather['temperature'],
+            'feels_like': current_weather['feels_like'],
+            'humidity': current_weather['humidity'],
+            'description': current_weather['description'],
+            'icon': current_weather['icon'],
+            'wind_speed': current_weather['wind_speed'],
+            'pressure': current_weather['pressure'],
+            'location_source': location_source,
+        }
+
+        cards.append(weather_data)
+
+        user_cards = (
+            UserCityCard.objects
+            .filter(user=request.user)
+            .select_related('city')
+            .order_by('position', 'created_at')
         )
-        weather_response = requests.get(weather_url, timeout=10)
 
-        if weather_response.status_code == 200:
-            data = weather_response.json()
-            current = data['current']
-            weather_code = current['weather_code']
-            description, icon = WEATHER_CODES.get(weather_code, ('Unknown', 'cloudy'))
-
-            weather_data = {
-                'city': city,
-                'country': country,
-                'temperature': round(current['temperature_2m']),
-                'feels_like': round(current['apparent_temperature']),
-                'humidity': round(current['relative_humidity_2m']),
-                'description': description,
-                'icon': icon,
-                'wind_speed': round(current['wind_speed_10m']),
-                'pressure': round(current['pressure_msl']),
-                'location_source': location_source,
-            }
-        else:
-            error_message = f"Weather API error: {weather_response.status_code}"
+        for user_card in user_cards:
+            city_obj = user_card.city
+            city_weather = get_current_weather(float(city_obj.latitude), float(city_obj.longitude), timeout=10.0)
+            cards.append({
+                'city': city_obj.name,
+                'country': city_obj.country,
+                'temperature': city_weather['temperature'],
+                'feels_like': city_weather['feels_like'],
+                'humidity': city_weather['humidity'],
+                'description': city_weather['description'],
+                'icon': city_weather['icon'],
+                'wind_speed': city_weather['wind_speed'],
+                'pressure': city_weather['pressure'],
+                'location_source': 'saved',
+            })
     except requests.RequestException as e:
         error_message = f"Network error: {str(e)}"
     except (KeyError, ValueError) as e:
@@ -151,5 +135,37 @@ def dashboard_view(request):
 
     return render(request, 'dashboard.jinja2', {
         'weather': weather_data,
+        'cards': cards,
         'error_message': error_message,
     })
+
+
+@login_required
+def add_city_view(request):
+    if request.method == 'POST':
+        form = AddCityForm(request.POST)
+        if form.is_valid():
+            city_name = form.cleaned_data['city_name'].strip()
+
+            city = City.objects.filter(name__iexact=city_name).first()
+            if city is None:
+                georesult = geocode_city(city_name)
+                if georesult is None:
+                    form.add_error('city_name', 'City not found.')
+                else:
+                    city, _created = City.objects.get_or_create(
+                        latitude=georesult['latitude'],
+                        longitude=georesult['longitude'],
+                        defaults={
+                            'name': georesult['city'],
+                            'country': georesult['country'],
+                        },
+                    )
+
+            if city is not None:
+                UserCityCard.objects.get_or_create(user=request.user, city=city)
+                return redirect('dashboard')
+    else:
+        form = AddCityForm()
+
+    return render(request, 'accounts/add_city.jinja2', {'form': form})

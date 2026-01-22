@@ -13,3 +13,6 @@ class SignUpForm(UserCreationForm):
 
 class SignInForm(AuthenticationForm):
     username = forms.CharField(widget=forms.TextInput(attrs={'autofocus': True}))
+
+class AddCityForm(forms.Form):
+    city_name = forms.CharField(label='City Name', max_length=120)
