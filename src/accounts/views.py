@@ -1,6 +1,8 @@
+from django.http import HttpResponse
 from django.shortcuts import render, redirect
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
+from django.views.decorators.http import require_POST
 from .services.geocoding import geocode_city
 from .forms import SignUpForm, SignInForm, AddCityForm
 from .services.weather import get_current_weather
@@ -102,6 +104,7 @@ def dashboard_view(request):
             'wind_speed': current_weather['wind_speed'],
             'pressure': current_weather['pressure'],
             'location_source': location_source,
+            'city_id': None,
         }
 
         cards.append(weather_data)
@@ -127,11 +130,17 @@ def dashboard_view(request):
                 'wind_speed': city_weather['wind_speed'],
                 'pressure': city_weather['pressure'],
                 'location_source': 'saved',
+                'city_id': city_obj.id,
             })
     except requests.RequestException as e:
         error_message = f"Network error: {str(e)}"
     except (KeyError, ValueError) as e:
         error_message = f"Error parsing weather data: {str(e)}"
+
+    if request.headers.get('HX-Request') == 'true':
+        return render(request, 'partials/cards_grid.jinja2', {
+            'cards': cards,
+        })
 
     return render(request, 'dashboard.jinja2', {
         'weather': weather_data,
@@ -169,3 +178,46 @@ def add_city_view(request):
         form = AddCityForm()
 
     return render(request, 'accounts/add_city.jinja2', {'form': form})
+
+@login_required
+@require_POST
+def remove_city_view(request, city_id):
+    try:
+        user_city_card = UserCityCard.objects.get(user=request.user, city_id=city_id)
+        user_city_card.delete()
+    except UserCityCard.DoesNotExist:
+        pass
+
+    if request.headers.get('HX-Request') == 'true':
+        # For HTMX, return an empty body so hx-swap="outerHTML" removes just this card.
+        return HttpResponse("")
+
+    return redirect('dashboard')
+
+
+@login_required
+def dashboard_card_view(request, city_id):
+    # Ensure the user owns this card.
+    UserCityCard.objects.get(user=request.user, city_id=city_id)
+
+    city_obj = City.objects.get(id=city_id)
+    city_weather = get_current_weather(float(city_obj.latitude), float(city_obj.longitude), timeout=10.0)
+
+    weather = {
+        'city': city_obj.name,
+        'country': city_obj.country,
+        'temperature': city_weather['temperature'],
+        'feels_like': city_weather['feels_like'],
+        'humidity': city_weather['humidity'],
+        'description': city_weather['description'],
+        'icon': city_weather['icon'],
+        'wind_speed': city_weather['wind_speed'],
+        'pressure': city_weather['pressure'],
+        'location_source': 'saved',
+        'city_id': city_obj.id,
+    }
+
+    if request.headers.get('HX-Request') == 'true':
+        return render(request, 'partials/card.jinja2', {'weather': weather})
+
+    return redirect('dashboard')

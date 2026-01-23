@@ -1,0 +1,16 @@
+<div id="cards-grid" class="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+    {% for weather in cards %}
+    {% include "partials/card.jinja2" %}
+    {% endfor %}
+
+    <a href="{{ url('add_city') }}" class="bg-white rounded-lg shadow-lg dark:bg-gray-800 overflow-hidden border-2 border-dashed border-gray-200 dark:border-gray-700 hover:border-blue-400 dark:hover:border-blue-500 transition-colors">
+        <div class="h-full flex flex-col items-center justify-center px-6 py-10">
+            <div class="w-16 h-16 flex items-center justify-center rounded-full bg-blue-50 dark:bg-gray-700 mb-4">
+                <svg class="w-10 h-10 text-blue-600 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                </svg>
+            </div>
+            <p class="text-gray-900 dark:text-white font-semibold">Add city</p>
+        </div>
+    </a>
+</div>

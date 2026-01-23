@@ -1,0 +1,16 @@
+.venv/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*.pyd
+
+# Tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.cache/
+
+# OS/editor noise
+.DS_Store
+.vscode/
