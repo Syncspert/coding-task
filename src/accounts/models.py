@@ -7,7 +7,6 @@ class City(models.Model):
     country = models.CharField(max_length=120, blank=True)
     latitude = models.DecimalField(max_digits=9, decimal_places=6)
     longitude = models.DecimalField(max_digits=9, decimal_places=6)
-    updated_at = models.DateTimeField(auto_now=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -17,10 +16,21 @@ class City(models.Model):
                 name="uniq_city_lat_lon",
             )
         ]
+    
+class WeatherData(models.Model):
+    city = models.OneToOneField(City, on_delete=models.CASCADE, related_name="weather")
+    temperature = models.FloatField()
+    feels_like = models.FloatField()
+    humidity = models.FloatField()
+    description = models.CharField(max_length=255)
+    icon = models.CharField(max_length=50)
+    wind_speed = models.FloatField()
+    pressure = models.FloatField()
+    weather_code = models.IntegerField()
+    fetched_at = models.DateTimeField(auto_now=True)
 
-    def __str__(self) -> str:
-        return f"{self.name}, {self.country}".strip(", ")
-
+    class Meta:
+        ordering = ["-fetched_at"]
 
 class UserCityCard(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)

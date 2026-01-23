@@ -6,8 +6,10 @@ from django.views.decorators.http import require_POST
 from .services.geocoding import geocode_city
 from .forms import SignUpForm, SignInForm, AddCityForm
 from .services.weather import get_current_weather
-from .models import City, UserCityCard
+from .models import City, UserCityCard, WeatherData
 import requests
+from datetime import timedelta
+from django.utils import timezone
 
 
 def signup_view(request):
@@ -105,6 +107,7 @@ def dashboard_view(request):
             'pressure': current_weather['pressure'],
             'location_source': location_source,
             'city_id': None,
+            'fetched_at': timezone.now(),
         }
 
         cards.append(weather_data)
@@ -118,19 +121,61 @@ def dashboard_view(request):
 
         for user_card in user_cards:
             city_obj = user_card.city
-            city_weather = get_current_weather(float(city_obj.latitude), float(city_obj.longitude), timeout=10.0)
+            city_weather = WeatherData.objects.filter(city=city_obj).first()
+            if not city_weather or (city_weather.fetched_at < timezone.now() - timedelta(minutes=15)):
+                try:
+                    fetched_weather = get_current_weather(float(city_obj.latitude), float(city_obj.longitude), timeout=10.0)
+                    city_weather, _created = WeatherData.objects.update_or_create(
+                        city=city_obj,
+                        defaults={
+                            'temperature': fetched_weather['temperature'],
+                            'feels_like': fetched_weather['feels_like'],
+                            'humidity': fetched_weather['humidity'],
+                            'description': fetched_weather['description'],
+                            'icon': fetched_weather['icon'],
+                            'wind_speed': fetched_weather['wind_speed'],
+                            'pressure': fetched_weather['pressure'],
+                            'weather_code': fetched_weather['weather_code'],
+                        },
+                    )
+                except requests.RequestException as e:
+                    if city_weather is None:
+                        cards.append({
+                            'city': city_obj.name,
+                            'country': city_obj.country,
+                            'location_source': 'saved',
+                            'city_id': city_obj.id,
+                            'fetched_at': None,
+                            'icon': 'cloudy',
+                            'error_message': f"Weather service unavailable: {e}",
+                        })
+                        continue
+                except (KeyError, ValueError) as e:
+                    if city_weather is None:
+                        cards.append({
+                            'city': city_obj.name,
+                            'country': city_obj.country,
+                            'location_source': 'saved',
+                            'city_id': city_obj.id,
+                            'fetched_at': None,
+                            'icon': 'cloudy',
+                            'error_message': f"Weather data invalid: {e}",
+                        })
+                        continue
+
             cards.append({
                 'city': city_obj.name,
                 'country': city_obj.country,
-                'temperature': city_weather['temperature'],
-                'feels_like': city_weather['feels_like'],
-                'humidity': city_weather['humidity'],
-                'description': city_weather['description'],
-                'icon': city_weather['icon'],
-                'wind_speed': city_weather['wind_speed'],
-                'pressure': city_weather['pressure'],
+                'temperature': int(round(city_weather.temperature)),
+                'feels_like': int(round(city_weather.feels_like)),
+                'humidity': int(round(city_weather.humidity)),
+                'description': city_weather.description,
+                'icon': city_weather.icon,
+                'wind_speed': int(round(city_weather.wind_speed)),
+                'pressure': int(round(city_weather.pressure)),
                 'location_source': 'saved',
                 'city_id': city_obj.id,
+                'fetched_at': city_weather.fetched_at,
             })
     except requests.RequestException as e:
         error_message = f"Network error: {str(e)}"
@@ -197,24 +242,67 @@ def remove_city_view(request, city_id):
 
 @login_required
 def dashboard_card_view(request, city_id):
-    # Ensure the user owns this card.
     UserCityCard.objects.get(user=request.user, city_id=city_id)
 
     city_obj = City.objects.get(id=city_id)
-    city_weather = get_current_weather(float(city_obj.latitude), float(city_obj.longitude), timeout=10.0)
+    city_weather = WeatherData.objects.filter(city=city_obj).first()
+    try:
+        fetched_weather = get_current_weather(float(city_obj.latitude), float(city_obj.longitude), timeout=10.0)
+        city_weather, _created = WeatherData.objects.update_or_create(
+            city=city_obj,
+            defaults={
+                'temperature': fetched_weather['temperature'],
+                'feels_like': fetched_weather['feels_like'],
+                'humidity': fetched_weather['humidity'],
+                'description': fetched_weather['description'],
+                'icon': fetched_weather['icon'],
+                'wind_speed': fetched_weather['wind_speed'],
+                'pressure': fetched_weather['pressure'],
+                'weather_code': fetched_weather['weather_code'],
+            },
+        )
+    except requests.RequestException:
+        if city_weather is None and request.headers.get('HX-Request') == 'true':
+            weather = {
+                'city': city_obj.name,
+                'country': city_obj.country,
+                'location_source': 'saved',
+                'city_id': city_obj.id,
+                'fetched_at': None,
+                'icon': 'cloudy',
+                'error_message': 'Weather service unavailable. Please try again.',
+            }
+            return render(request, 'partials/card.jinja2', {'weather': weather})
+        if city_weather is None:
+            raise
+    except (KeyError, ValueError):
+        if city_weather is None and request.headers.get('HX-Request') == 'true':
+            weather = {
+                'city': city_obj.name,
+                'country': city_obj.country,
+                'location_source': 'saved',
+                'city_id': city_obj.id,
+                'fetched_at': None,
+                'icon': 'cloudy',
+                'error_message': 'Weather data invalid. Please try again.',
+            }
+            return render(request, 'partials/card.jinja2', {'weather': weather})
+        if city_weather is None:
+            raise
 
     weather = {
         'city': city_obj.name,
         'country': city_obj.country,
-        'temperature': city_weather['temperature'],
-        'feels_like': city_weather['feels_like'],
-        'humidity': city_weather['humidity'],
-        'description': city_weather['description'],
-        'icon': city_weather['icon'],
-        'wind_speed': city_weather['wind_speed'],
-        'pressure': city_weather['pressure'],
+        'temperature': int(round(city_weather.temperature)),
+        'feels_like': int(round(city_weather.feels_like)),
+        'humidity': int(round(city_weather.humidity)),
+        'description': city_weather.description,
+        'icon': city_weather.icon,
+        'wind_speed': int(round(city_weather.wind_speed)),
+        'pressure': int(round(city_weather.pressure)),
         'location_source': 'saved',
         'city_id': city_obj.id,
+        'fetched_at': city_weather.fetched_at,
     }
 
     if request.headers.get('HX-Request') == 'true':
