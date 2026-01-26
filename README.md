@@ -116,10 +116,8 @@ weather-dashboard/
 ├── pyproject.toml
 ├── uv.lock
 └── src/
-    ├── main/       # App
+    ├── accounts/       # Authentication app
     ├── config/         # Django settings
     ├── templates/      # Jinja2 templates
     └── manage.py
 ```
-
-The `accounts` folder was renamed because it now includes more than just authentication—it contains all main app logic (dashboard, weather, and auth). For this project size, keeping everything together is simpler than splitting into multiple folders.
