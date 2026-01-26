@@ -16,3 +16,8 @@ class SignInForm(AuthenticationForm):
 
 class AddCityForm(forms.Form):
     city_name = forms.CharField(label='City Name', max_length=120)
+
+
+class AddCoordinatesForm(forms.Form):
+    latitude = forms.DecimalField(min_value=-90, max_value=90, decimal_places=6)
+    longitude = forms.DecimalField(min_value=-180, max_value=180, decimal_places=6)

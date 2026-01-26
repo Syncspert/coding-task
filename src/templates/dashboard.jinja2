@@ -28,4 +28,104 @@
     </div>
     {% endif %}
 </div>
+
+<script>
+    (function () {
+
+        if (!window.htmx) return;
+
+        var INTERVAL_MS = 60000;
+        window.__cardsRefreshCycleRunning = false;
+
+        function sleep(ms) {
+            return new Promise(function (resolve) { setTimeout(resolve, ms); });
+        }
+
+        function cardIdsInOrder() {
+            var grid = document.getElementById('cards-grid');
+            if (!grid) return [];
+
+            var ids = [];
+            for (var i = 0; i < grid.children.length; i++) {
+                var el = grid.children[i];
+                if (el && el.id && el.id.indexOf('card-') === 0) ids.push(el.id);
+            }
+
+            // Refresh current location first if present.
+            var idx = ids.indexOf('card-current');
+            if (idx > 0) {
+                ids.splice(idx, 1);
+                ids.unshift('card-current');
+            }
+
+            return ids;
+        }
+
+        function refreshLinkFor(cardId) {
+            var cardEl = document.getElementById(cardId);
+            if (!cardEl) return null;
+            return cardEl.querySelector('a[hx-get][hx-target="#' + cardId + '"]');
+        }
+
+        function waitForCardDone(cardId, timeoutMs) {
+            return new Promise(function (resolve) {
+                var done = false;
+                var timeoutId;
+
+                function finish() {
+                    if (done) return;
+                    done = true;
+                    document.body.removeEventListener('htmx:afterSwap', onAfterSwap, true);
+                    document.body.removeEventListener('htmx:responseError', onError, true);
+                    document.body.removeEventListener('htmx:sendError', onError, true);
+                    if (timeoutId) clearTimeout(timeoutId);
+                    resolve();
+                }
+
+                function onAfterSwap(evt) {
+                    var target = evt && evt.detail && evt.detail.target;
+                    if (target && target.id === cardId) finish();
+                }
+
+                function onError() {
+                    finish();
+                }
+
+                document.body.addEventListener('htmx:afterSwap', onAfterSwap, true);
+                document.body.addEventListener('htmx:responseError', onError, true);
+                document.body.addEventListener('htmx:sendError', onError, true);
+                timeoutId = setTimeout(finish, timeoutMs || 25000);
+            });
+        }
+
+        async function runCycle() {
+            if (window.__cardsRefreshCycleRunning) return;
+            window.__cardsRefreshCycleRunning = true;
+            var startedAt = Date.now();
+
+            try {
+                var ids = cardIdsInOrder();
+                for (var i = 0; i < ids.length; i++) {
+                    var id = ids[i];
+                    var link = refreshLinkFor(id);
+                    if (!link) continue;
+
+                    var wait = waitForCardDone(id, 25000);
+                    window.htmx.trigger(link, 'click');
+                    await wait;
+
+                    await sleep(150);
+                }
+            } finally {
+                window.__cardsRefreshCycleRunning = false;
+
+                var elapsed = Date.now() - startedAt;
+                var delay = Math.max(0, INTERVAL_MS - elapsed);
+                setTimeout(runCycle, delay);
+            }
+        }
+
+        setTimeout(runCycle, 1000);
+    })();
+</script>
 {% endblock %}

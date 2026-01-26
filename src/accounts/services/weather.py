@@ -49,7 +49,8 @@ def get_current_weather(latitude: float, longitude: float, *, timeout: float = 1
         "https://api.open-meteo.com/v1/forecast?"
         f"latitude={latitude}&longitude={longitude}&"
         "current=temperature_2m,relative_humidity_2m,apparent_temperature,"
-        "weather_code,pressure_msl,wind_speed_10m"
+        "weather_code,pressure_msl,wind_speed_10m&"
+        "timezone=auto"
     )
 
     response = requests.get(weather_url, timeout=timeout)

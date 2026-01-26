@@ -30,14 +30,167 @@
 
                 <div>
                     <label for="id_city_name" class="block mb-2 text-sm font-medium text-gray-900 dark:text-white">City</label>
-                    <input type="text" name="city_name" id="id_city_name" class="bg-gray-50 border border-gray-300 text-gray-900 rounded-lg focus:ring-blue-600 focus:border-blue-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" required autofocus>
+                    <input
+                        type="text"
+                        name="city_name"
+                        id="id_city_name"
+                        list="existing-cities"
+                        value="{{ form['city_name'].value() or '' }}"
+                        class="bg-gray-50 border border-gray-300 text-gray-900 rounded-lg focus:ring-blue-600 focus:border-blue-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500"
+                        required
+                        autofocus
+                    >
+
+                    {% if existing_cities %}
+                    <datalist id="existing-cities">
+                        {% for name in existing_cities %}
+                        <option value="{{ name }}"></option>
+                        {% endfor %}
+                    </datalist>
+
+                    <div class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                        <div class="mb-1">Already added:</div>
+                        <div class="scroll max-h-14 overflow-y-auto rounded-lg border border-gray-200 bg-gray-50/80 p-2 pr-1 shadow-sm dark:border-gray-700 dark:bg-gray-900/30">
+                            <div class="flex flex-wrap gap-1">
+                                {% for name in existing_cities %}
+                                    <span class="inline-block rounded-full border border-gray-200 bg-white/70 px-2 py-0.5 text-[11px] font-medium text-gray-700 shadow-sm dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200">{{ name }}</span>
+                                {% endfor %}
+                            </div>
+                        </div>
+                    </div>
+                    {% endif %}
                 </div>
 
                 <div class="flex items-center justify-between">
                     <a href="{{ url('dashboard') }}" class="text-sm text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white">Back</a>
-                    <button type="submit" class="text-white bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:outline-none focus:ring-blue-300 font-medium rounded-lg text-sm px-5 py-2.5 text-center dark:bg-blue-600 dark:hover:bg-blue-700 dark:focus:ring-blue-800">Add</button>
+                    <button id="btn-add-city" type="submit" class="text-white bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:outline-none focus:ring-blue-300 font-medium rounded-lg text-sm px-5 py-2.5 text-center disabled:opacity-60 disabled:cursor-not-allowed dark:bg-blue-600 dark:hover:bg-blue-700 dark:focus:ring-blue-800">Add</button>
                 </div>
             </form>
+
+            <hr class="my-6 border-gray-200 dark:border-gray-700">
+
+            <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Add by coordinates</h2>
+            <p class="text-sm text-gray-500 dark:text-gray-400">Click on the map to fill latitude/longitude.</p>
+
+            {% if coords_form and coords_form.errors %}
+            <div class="p-4 mt-4 text-sm text-red-800 rounded-lg bg-red-50 dark:bg-gray-800 dark:text-red-400" role="alert">
+                <ul class="list-disc list-inside">
+                {% for field in coords_form %}
+                    {% for error in field.errors %}
+                        <li>{{ field.label }}: {{ error }}</li>
+                    {% endfor %}
+                {% endfor %}
+                {% for error in coords_form.non_field_errors() %}
+                    <li>{{ error }}</li>
+                {% endfor %}
+                </ul>
+            </div>
+            {% endif %}
+
+            <form class="space-y-4 md:space-y-6" method="post" action="{{ url('add_city_by_coords') }}">
+                <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+
+                <div id="map" class="w-full h-64 rounded-lg border border-gray-200 dark:border-gray-700"></div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label for="id_latitude" class="block mb-2 text-sm font-medium text-gray-900 dark:text-white">Latitude</label>
+                        <input
+                            type="number"
+                            step="0.000001"
+                            min="-90"
+                            max="90"
+                            name="latitude"
+                            id="id_latitude"
+                            value="{{ coords_form['latitude'].value() if coords_form else '' }}"
+                            class="bg-gray-50 border border-gray-300 text-gray-900 rounded-lg focus:ring-blue-600 focus:border-blue-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500"
+                            required
+                        >
+                    </div>
+                    <div>
+                        <label for="id_longitude" class="block mb-2 text-sm font-medium text-gray-900 dark:text-white">Longitude</label>
+                        <input
+                            type="number"
+                            step="0.000001"
+                            min="-180"
+                            max="180"
+                            name="longitude"
+                            id="id_longitude"
+                            value="{{ coords_form['longitude'].value() if coords_form else '' }}"
+                            class="bg-gray-50 border border-gray-300 text-gray-900 rounded-lg focus:ring-blue-600 focus:border-blue-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500"
+                            required
+                        >
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-end">
+                    <button type="submit" class="text-white bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:outline-none focus:ring-blue-300 font-medium rounded-lg text-sm px-5 py-2.5 text-center dark:bg-blue-600 dark:hover:bg-blue-700 dark:focus:ring-blue-800">Add location</button>
+                </div>
+            </form>
+
+            <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+            <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+            <script>
+                (function () {
+                    var mapEl = document.getElementById('map');
+                    var latEl = document.getElementById('id_latitude');
+                    var lonEl = document.getElementById('id_longitude');
+                    if (!mapEl || !latEl || !lonEl || !window.L) return;
+
+                    var map = L.map('map').setView([51.5074, -0.1278], 4);
+                    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                        maxZoom: 19,
+                        attribution: '&copy; OpenStreetMap contributors'
+                    }).addTo(map);
+
+                    var marker = null;
+                    function setMarker(lat, lon) {
+                        if (marker) marker.remove();
+                        marker = L.marker([lat, lon]).addTo(map);
+                    }
+
+                    map.on('click', function (e) {
+                        var lat = +e.latlng.lat.toFixed(6);
+                        var lon = +e.latlng.lng.toFixed(6);
+                        latEl.value = lat;
+                        lonEl.value = lon;
+                        setMarker(lat, lon);
+                    });
+
+                    // If the form already has values (validation error), show them.
+                    if (latEl.value && lonEl.value) {
+                        var lat = parseFloat(latEl.value);
+                        var lon = parseFloat(lonEl.value);
+                        if (!isNaN(lat) && !isNaN(lon)) {
+                            map.setView([lat, lon], 8);
+                            setMarker(lat, lon);
+                        }
+                    }
+                })();
+            </script>
+
+            {% if existing_cities %}
+            <script>
+                (function () {
+                    var input = document.getElementById('id_city_name');
+                    var button = document.getElementById('btn-add-city');
+                    if (!input || !button) return;
+
+                    var existing = {{ existing_cities|tojson }};
+                    function normalize(s) { return (s || '').trim().toLowerCase(); }
+
+                    function updateDisabled() {
+                        var value = normalize(input.value);
+                        var isDuplicate = existing.some(function (name) { return normalize(name) === value; });
+                        button.disabled = isDuplicate;
+                        button.title = isDuplicate ? 'This city is already on your dashboard' : '';
+                    }
+
+                    input.addEventListener('input', updateDisabled);
+                    updateDisabled();
+                })();
+            </script>
+            {% endif %}
         </div>
     </div>
 </div>

@@ -3,8 +3,8 @@ from django.shortcuts import render, redirect
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
-from .services.geocoding import geocode_city
-from .forms import SignUpForm, SignInForm, AddCityForm
+from .services.geocoding import geocode_city, get_city_by_coordinates
+from .forms import SignUpForm, SignInForm, AddCityForm, AddCoordinatesForm
 from .services.weather import get_current_weather
 from .models import City, UserCityCard, WeatherData
 import requests
@@ -196,6 +196,13 @@ def dashboard_view(request):
 
 @login_required
 def add_city_view(request):
+    existing_cities = (
+        UserCityCard.objects
+        .filter(user=request.user)
+        .select_related('city')
+        .order_by('position', 'created_at')
+    )
+
     if request.method == 'POST':
         form = AddCityForm(request.POST)
         if form.is_valid():
@@ -217,12 +224,67 @@ def add_city_view(request):
                     )
 
             if city is not None:
-                UserCityCard.objects.get_or_create(user=request.user, city=city)
-                return redirect('dashboard')
+                if UserCityCard.objects.filter(user=request.user, city=city).exists():
+                    form.add_error('city_name', 'You already added this city.')
+                else:
+                    UserCityCard.objects.create(user=request.user, city=city)
+                    return redirect('dashboard')
     else:
         form = AddCityForm()
 
-    return render(request, 'accounts/add_city.jinja2', {'form': form})
+    return render(request, 'accounts/add_city.jinja2', {
+        'form': form,
+        'existing_cities': [uc.city.name for uc in existing_cities],
+    })
+
+
+@login_required
+def add_city_by_coords_view(request):
+    existing_cities = (
+        UserCityCard.objects
+        .filter(user=request.user)
+        .select_related('city')
+        .order_by('position', 'created_at')
+    )
+
+    if request.method == 'POST':
+        coords_form = AddCoordinatesForm(request.POST)
+        if coords_form.is_valid():
+            lat = coords_form.cleaned_data['latitude']
+            lon = coords_form.cleaned_data['longitude']
+
+            reverse = get_city_by_coordinates(float(lat), float(lon))
+            if reverse is not None:
+                defaults = {
+                    'name': reverse['city'],
+                    'country': reverse['country'],
+                }
+            else:
+                defaults = {
+                    'name': f"Custom location ({float(lat):.4f}, {float(lon):.4f})",
+                    'country': '',
+                }
+
+
+            city, _created = City.objects.get_or_create(
+                latitude=lat,
+                longitude=lon,
+                defaults=defaults,
+            )
+
+            if UserCityCard.objects.filter(user=request.user, city=city).exists():
+                coords_form.add_error(None, 'You already added this location.')
+            else:
+                UserCityCard.objects.create(user=request.user, city=city)
+                return redirect('dashboard')
+    else:
+        coords_form = AddCoordinatesForm()
+
+    return render(request, 'accounts/add_city.jinja2', {
+        'form': AddCityForm(),
+        'coords_form': coords_form,
+        'existing_cities': [uc.city.name for uc in existing_cities],
+    })
 
 @login_required
 @require_POST
